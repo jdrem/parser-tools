@@ -17,6 +17,7 @@
 package net.remgant.tools.parser.test;
 
 import com.google.common.collect.ImmutableSet;
+import net.remgant.tools.parser.Expression;
 import net.remgant.tools.parser.ExpressionParser;
 import net.remgant.tools.parser.Lexer;
 import net.remgant.tools.parser.ParserResult;
@@ -30,6 +31,8 @@ import java.util.function.Predicate;
 import static junit.framework.TestCase.assertTrue;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 
 public class ExpressionParserTest {
     static public class TestToken extends Token {
@@ -116,6 +119,53 @@ public class ExpressionParserTest {
         System.out.println(result);
         assertEquals("a b * c d * + e f * g h * + > i j * k l + <= and", result.toString());
         assertFalse(tokenIterator.hasNext());
+    }
+
+    private ExpressionParser withUnaryOperators() {
+        return new ExpressionParser(ImmutableSet.of("and", "&&", "&"), ImmutableSet.of("is"),
+                ImmutableSet.of("+", "-"), ImmutableSet.of("*"), ImmutableSet.of("not", "^", "-", "!"));
+    }
+
+    @Test
+    public void testPrefixOperators() throws Exception {
+        ExpressionParser parser = withUnaryOperators();
+        Lexer lexer = new Lexer(ImmutableSet.of('(', ')', '^', '-', '!'));
+        String[][] examples = {
+                {"a and not b", "a b not and"},
+                {"a & ^b", "a b ^ &"},
+                {"a * -b", "a b - *"},
+                {"a && !b", "a b ! &&"},
+                {"a is not null", "a null not is"},
+                {"a - -b * c", "a b - c * -"},
+                {"!-(a + b)", "a b + - !"}
+        };
+        for (String[] example : examples) {
+            ListIterator<Token> tokens = lexer.tokenize(example[0]);
+            ParserResult result = parser.parse(tokens, ImmutableSet.of(TestToken.SEMI_COLON));
+            assertEquals(example[0], example[1], result.toString());
+            assertFalse(tokens.hasNext());
+        }
+    }
+
+    @Test
+    public void testUnaryOperandAndTerminator() throws Exception {
+        Lexer lexer = new Lexer(ImmutableSet.of('-', ';'));
+        ListIterator<Token> tokens = lexer.tokenize("-a;");
+        Expression result = (Expression) withUnaryOperators().parse(tokens, ImmutableSet.of(TestToken.SEMI_COLON));
+        assertNull(result.getLeft());
+        assertEquals("a", result.getRight().getValue().getValue());
+        assertEquals(";", tokens.next().getValue());
+    }
+
+    @Test
+    public void testMissingUnaryOperand() {
+        Lexer lexer = new Lexer(ImmutableSet.of('!', ';'));
+        ExpressionParser parser = withUnaryOperators();
+        ListIterator<Token> tokens = lexer.tokenize("a && !;");
+        assertThrows(IllegalArgumentException.class, () -> parser.parse(tokens, ImmutableSet.of(TestToken.SEMI_COLON)));
+        assertEquals(";", tokens.next().getValue());
+        assertThrows(IllegalArgumentException.class, () ->
+                parser.parse(lexer.tokenize("!"), ImmutableSet.of(TestToken.SEMI_COLON)));
     }
 
     @Test
