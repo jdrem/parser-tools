@@ -16,6 +16,7 @@
  */
 package net.remgant.tools.parser;
 
+import java.util.Collections;
 import java.util.ListIterator;
 import java.util.Set;
 import java.util.Stack;
@@ -30,8 +31,19 @@ public class ExpressionParser {
     private Set<String> relationOps;
     private Set<String> additionOps;
     private Set<String> multiplicationOps;
+    private final Set<String> unaryOps;
 
     public ExpressionParser(Set<String> logicalOps, Set<String> relationOps, Set<String> additionOps, Set<String> multiplicationOps) {
+        this(logicalOps, relationOps, additionOps, multiplicationOps, Collections.emptySet());
+    }
+
+    /**
+     * Prefix operators bind more tightly than multiplication. Their operand is
+     * the right child of the operator; the left child is null.
+     */
+    public ExpressionParser(Set<String> logicalOps, Set<String> relationOps, Set<String> additionOps,
+                            Set<String> multiplicationOps, Set<String> unaryOps) {
+        this.unaryOps = unaryOps;
         this.logicalOps = logicalOps;
         this.relationOps = relationOps;
         this.additionOps = additionOps;
@@ -160,10 +172,23 @@ public class ExpressionParser {
         source.previous();
     }
 
-    private void factor(ListIterator<Token> soruce) {
-        Token next = soruce.next();
+    private void factor(ListIterator<Token> source) {
+        Token next = source.next();
         if (match(next)) {
-            soruce.previous();
+            source.previous();
+            return;
+        }
+        if (unaryOps.contains(next.getValue())) {
+            int size = expressionStack.size();
+            if (source.hasNext()) {
+                factor(source);
+            }
+            if (expressionStack.size() == size) {
+                throw new IllegalArgumentException("parse error: expected operand after " + next.getValue());
+            }
+            Expression operator = new Expression(next);
+            operator.setRight(expressionStack.pop());
+            expressionStack.push(operator);
             return;
         }
         if (!(next.getValue().equals("(") || next.getValue().equals(")"))) {
@@ -171,8 +196,8 @@ public class ExpressionParser {
             return;
         }
         if (next.getValue().equals("(")) {
-            expression(soruce);
-            next = soruce.next();
+            expression(source);
+            next = source.next();
             if (!next.getValue().equals(")"))
                 throw new RuntimeException("parse error: expected ')'");
             return;
